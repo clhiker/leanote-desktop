@@ -1,4 +1,4 @@
-name: Release
+name: Release (Windows)
 
 on:
   push:
@@ -17,39 +17,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  linux:
-    runs-on: ubuntu-latest
-    env:
-      BUILD_NUMBER: ${{ github.run_number }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Resolve version
-        shell: bash
-        env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            VERSION="$INPUT_VERSION"
-          else
-            VERSION="${GITHUB_REF_NAME#v}"
-          fi
-          case "$VERSION" in
-            ''|*[!0-9A-Za-z.+-]*) echo "invalid version: $VERSION"; exit 1 ;;
-          esac
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "TAG=v$VERSION" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: node scripts/release.mjs linux
-      - uses: actions/upload-artifact@v4
-        with:
-          name: linux
-          path: dist/${{ env.VERSION }}/linux
-          if-no-files-found: error
-
   windows:
     runs-on: windows-latest
     env:
@@ -93,145 +60,8 @@ jobs:
           path: dist/${{ env.VERSION }}/win
           if-no-files-found: error
 
-  macos:
-    runs-on: macos-latest
-    env:
-      BUILD_NUMBER: ${{ github.run_number }}
-      HAS_CSC: ${{ secrets.CSC_LINK != '' }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Configure macOS signing
-        if: env.HAS_CSC == 'true'
-        shell: bash
-        env:
-          CSC_LINK_SECRET: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD_SECRET: ${{ secrets.CSC_KEY_PASSWORD }}
-        run: |
-          echo "CSC_LINK=$CSC_LINK_SECRET" >> "$GITHUB_ENV"
-          echo "CSC_KEY_PASSWORD=$CSC_KEY_PASSWORD_SECRET" >> "$GITHUB_ENV"
-      - name: Resolve version
-        shell: bash
-        env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            VERSION="$INPUT_VERSION"
-          else
-            VERSION="${GITHUB_REF_NAME#v}"
-          fi
-          case "$VERSION" in
-            ''|*[!0-9A-Za-z.+-]*) echo "invalid version: $VERSION"; exit 1 ;;
-          esac
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "TAG=v$VERSION" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: node scripts/release.mjs mac
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mac
-          path: dist/${{ env.VERSION }}/mac
-          if-no-files-found: error
-
-  android:
-    runs-on: ubuntu-latest
-    env:
-      BUILD_NUMBER: ${{ github.run_number }}
-      HAS_ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Resolve version
-        shell: bash
-        env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            VERSION="$INPUT_VERSION"
-          else
-            VERSION="${GITHUB_REF_NAME#v}"
-          fi
-          case "$VERSION" in
-            ''|*[!0-9A-Za-z.+-]*) echo "invalid version: $VERSION"; exit 1 ;;
-          esac
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "TAG=v$VERSION" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - name: Locate Android SDK
-        shell: bash
-        run: |
-          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          test -d "$SDK" && echo "using Android SDK: $SDK"
-      - run: npm ci
-      - run: npm run mobile:init -- android
-      - name: Prepare Android signing
-        if: env.HAS_ANDROID_KEYSTORE == 'true'
-        shell: bash
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-          echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
-      - run: node scripts/release.mjs android
-      - uses: actions/upload-artifact@v4
-        with:
-          name: android
-          path: dist/${{ env.VERSION }}/android
-          if-no-files-found: error
-
-  ios:
-    runs-on: macos-latest
-    env:
-      BUILD_NUMBER: ${{ github.run_number }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Resolve version
-        shell: bash
-        env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            VERSION="$INPUT_VERSION"
-          else
-            VERSION="${GITHUB_REF_NAME#v}"
-          fi
-          case "$VERSION" in
-            ''|*[!0-9A-Za-z.+-]*) echo "invalid version: $VERSION"; exit 1 ;;
-          esac
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "TAG=v$VERSION" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run mobile:init -- ios
-      - run: node scripts/release.mjs ios
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ios
-          path: dist/${{ env.VERSION }}/ios
-          if-no-files-found: error
-
   release:
-    needs: [linux, windows, macos, android, ios]
+    needs: [windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -239,7 +69,7 @@ jobs:
       BUILD_NUMBER: ${{ github.run_number }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GITHUB_REPOSITORY: ${{ github.repository }}
-      RELEASE_BUILT_TARGETS: linux,win,mac,android,ios
+      RELEASE_BUILT_TARGETS: win
     steps:
       - uses: actions/checkout@v4
       - name: Resolve version
@@ -259,23 +89,7 @@ jobs:
           echo "TAG=v$VERSION" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
-          name: linux
-          path: dist/${{ env.VERSION }}/linux
-      - uses: actions/download-artifact@v4
-        with:
           name: win
           path: dist/${{ env.VERSION }}/win
-      - uses: actions/download-artifact@v4
-        with:
-          name: mac
-          path: dist/${{ env.VERSION }}/mac
-      - uses: actions/download-artifact@v4
-        with:
-          name: android
-          path: dist/${{ env.VERSION }}/android
-      - uses: actions/download-artifact@v4
-        with:
-          name: ios
-          path: dist/${{ env.VERSION }}/ios
       - name: Create draft GitHub Release
         run: node scripts/release.mjs checksums --publish github --tag "$TAG"

@@ -117,11 +117,11 @@ node scripts/release.mjs checksums --publish github --tag v1.0.0 --force
 自动发布使用 `.github/workflows/release.yml`：
 
 - 推送 `v*` tag，或在 Actions 手动输入版本触发
-- Linux/Windows/macOS/Android/iOS 分平台矩阵构建
-- 最后一个 job 汇总产物并创建 draft Release，确认后在 GitHub UI 发布
-- Android/iOS 未配置签名时分别产出 unsigned APK 和 simulator zip
+- **当前只构建 Windows**；Linux/macOS/Android/iOS 的本地构建能力保留，后续再接入 CI
+- 构建完成后创建 draft Release，确认后在 GitHub UI 发布
+- Windows 未配置证书时产出未签名 exe
 
-需要的仓库 Secrets：
+需要的仓库 Secrets（当前只需要 Windows）：
 
 | Secret | 用途 |
 |---|---|
