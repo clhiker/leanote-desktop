@@ -171,6 +171,7 @@ npm run release:clean
 #### 样式
 
 - 业务样式已全部迁移到原生 CSS（CSS Nesting + 自定义属性），**不再需要编译**。直接编辑 `public/themes/`、`public/css/` 下的 `.css` 文件并刷新窗口即可。
+- Markdown 编辑器使用 Vditor 4 的即时渲染（IR）模式，离线资源在 `public/vditor/dist/`，`vditor` 仅作为取资源的 devDependency；`Ctrl+F` 使用自定义查找条。
 - 配色主题仍通过 `public/themes/themes/<name>/theme.css` 切换；组合主题（`volumn`、`pebbles_night`、`water_night`）通过原生 `@import` 复用 `night/theme.css`。
 
 #### 已修复的兼容性问题

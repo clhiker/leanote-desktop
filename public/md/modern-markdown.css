@@ -242,3 +242,40 @@
   background: var(--m-surface-hover, rgba(0, 0, 0, 0.06));
   color: var(--m-text, #333);
 }
+
+/* Vditor IR editor */
+#mdEditor #vditor {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+#mdEditor.vditor-ready > *:not(#vditor):not(#mdFindBar) {
+  display: none !important;
+}
+
+#mdEditor #vditor.vditor {
+  background: var(--m-surface, #fff);
+}
+
+#mdEditor #vditor .vditor-toolbar {
+  background: var(--m-surface-subtle, #fafaf9);
+  border-bottom: 1px solid var(--m-border, #e7e7e4);
+}
+
+#mdEditor #vditor .vditor-reset {
+  font-family: var(--m-font-sans, inherit);
+  color: var(--m-text, #37352f);
+}
+
+#mdEditor #mdFindBar {
+  z-index: 100;
+}
+
+::highlight(leanote-find) {
+  background-color: rgba(255, 214, 64, 0.35);
+}
+
+::highlight(leanote-find-current) {
+  background-color: rgba(255, 145, 0, 0.55);
+}

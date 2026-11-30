@@ -92,6 +92,14 @@ define(function() {
 
 			window.Theme = me;
 			Config.theme = themeDir;
+			// Vditor 需要单独切主题
+			var darkTheme = themeDir === 'modern-dark' ||
+				['night', 'black', 'pebbles_night', 'water_night', 'volumn'].indexOf(themeDir) >= 0;
+			try {
+				if (window.MD && MD.setTheme) {
+					MD.setTheme(darkTheme ? 'dark' : 'classic');
+				}
+			} catch(e) {}
 			// 打包后 config.js 在 asar 内只读，主题以用户数据目录为准
 			try {
 				Api.ipc.send('theme-set', themeDir);

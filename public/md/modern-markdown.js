@@ -1,168 +1,60 @@
 (function() {
-  var nodeRequire = window.requireNode || window.require;
-  var MarkdownIt = nodeRequire("markdown-it");
-  var markdownItEmoji = nodeRequire("markdown-it-emoji");
-  var markdownItTaskLists = nodeRequire("markdown-it-task-lists");
-  var markdownItFootnote = nodeRequire("markdown-it-footnote");
-  var markdownItMark = nodeRequire("markdown-it-mark");
-  var markdownItAnchor = nodeRequire("markdown-it-anchor");
-  var twemoji = nodeRequire("twemoji");
-  var hljs = nodeRequire("highlight.js/lib/common");
-  var DOMPurify = nodeRequire("dompurify");
-  if (typeof DOMPurify === "function") {
-    DOMPurify = DOMPurify(window);
+  var vditor = null;
+  var ready = false;
+  var pending = "";
+  var desiredTheme = null;
+  var host = null;
+  var previewTimer = null;
+
+  function isDarkTheme() {
+    var root = document.documentElement;
+    if (root.classList.contains("ui-dark")) return true;
+    var theme = typeof Config !== "undefined" && Config.theme ? Config.theme : "";
+    return /^(night|black|pebbles_night|water_night|volumn)$/.test(theme);
   }
 
-  var PURIFY_CONFIG = {
-    ADD_ATTR: ["target"],
-    ADD_DATA_URI_TAGS: ["img"],
-    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|callto|sms|cid|xmpp|leanote|file):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i
-  };
-
-  function escapeHtml(str) {
-    return (str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;");
+  function cdnBase() {
+    return new URL("public/vditor", window.location.href).href.replace(/\/$/, "");
   }
 
-  function toSlug(text) {
-    return (text || "")
-      .toLowerCase()
-      .replace(/[\s]+/g, "-")
-      .replace(/[^\w一-龥\-]/g, "")
-      .replace(/\-+/g, "-")
-      .replace(/^\-+|\-+$/g, "");
-  }
-
-  // Collect TOC headings from token stream
-  var tocHeadings = [];
-
-  function tocPlugin(md) {
-    md.core.ruler.push("toc_collect", function(state) {
-      tocHeadings = [];
-      state.tokens.forEach(function(token) {
-        if (token.type === "heading_open") {
-          var level = parseInt(token.tag.substr(1), 10);
-          var text = "";
-          var next = state.tokens[state.tokens.indexOf(token) + 1];
-          if (next && next.type === "inline") {
-            // extract plain text from inline children
-            next.children.forEach(function(child) {
-              if (child.type === "text") {
-                text += child.content;
-              } else if (child.type === "code_inline") {
-                text += child.content;
-              }
-            });
-          }
-          var slug = toSlug(text);
-          token.attrSet("id", "md-" + slug);
-          tocHeadings.push({ level: level, text: text, id: "md-" + slug });
-        }
-      });
-    });
-  }
-
-  var md = new MarkdownIt({
-    html: true,
-    linkify: true,
-    breaks: true,
-    typographer: true,
-    highlight: function(code, lang) {
-      if (lang && hljs.getLanguage(lang)) {
-        try {
-          return '<pre class="hljs"><code>' +
-            hljs.highlight(code, { language: lang, ignoreIllegals: true }).value +
-            '</code></pre>';
-        } catch (e) {}
-      }
-      return '<pre class="hljs"><code>' + escapeHtml(code) + '</code></pre>';
+  function isMarkdownActive() {
+    if (!host || getComputedStyle(host).display === "none") return false;
+    if (typeof Note !== "undefined" && Note.cache && Note.curNoteId && Note.cache[Note.curNoteId]) {
+      return !!Note.cache[Note.curNoteId].IsMarkdown;
     }
-  });
+    return true;
+  }
 
-  md.use(markdownItEmoji.full || markdownItEmoji);
-  md.use(markdownItTaskLists, { enabled: true, label: true, labelAfter: true });
-  md.use(markdownItFootnote);
-  md.use(markdownItMark);
-  md.use(markdownItAnchor, {
-    permalink: false,
-    slugify: toSlug
-  });
-  md.use(tocPlugin);
+  function updatePreview() {
+    var target = document.getElementById("preview-contents");
+    if (!target) return;
+    var html = vditor && ready ? vditor.getHTML() : "";
+    target.innerHTML = "<div>" + html + "</div>";
+  }
 
-  function ensureTextareaEditor() {
-    var editor = document.getElementById("wmd-input");
-    if (!editor) return null;
-    if (editor.tagName.toLowerCase() === "textarea") return editor;
+  function schedulePreview() {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(updatePreview, 150);
+  }
 
-    var initial = "";
-    var sub = document.getElementById("wmd-input-sub");
-    if (sub) {
-      initial = sub.textContent || "";
+  function applyReadOnly() {
+    if (!vditor || !ready || !host) return;
+    if (host.classList.contains("read-only")) vditor.disabled();
+    else vditor.enable();
+  }
+
+  function applyTheme(theme) {
+    desiredTheme = theme === "dark" ? "dark" : "classic";
+    if (vditor && ready) {
+      vditor.setTheme(desiredTheme, desiredTheme === "dark" ? "dark" : "light",
+        desiredTheme === "dark" ? "github-dark" : "github");
     }
-
-    var ta = document.createElement("textarea");
-    ta.id = "wmd-input";
-    ta.className = editor.className;
-    ta.value = initial;
-    ta.setAttribute("tabindex", "2");
-    editor.parentNode.replaceChild(ta, editor);
-    return ta;
   }
 
-  function renderMarkdown(content) {
-    tocHeadings = [];
-    var html = md.render(content || "");
-    try {
-      html = twemoji.parse(html, { folder: "svg", ext: ".svg" });
-    } catch (e) {}
-    return html;
-  }
+  /* ---------- Ctrl+F find ---------- */
 
-  function buildToc() {
-    var nav = document.getElementById("leanoteNavContentMd");
-    if (!nav) return;
-
-    if (!tocHeadings.length) {
-      nav.innerHTML = '<span style="padding-left:12px;color:#888;">Nothing...</span>';
-      return;
-    }
-
-    var html = [];
-    for (var i = 0; i < tocHeadings.length; i++) {
-      var h = tocHeadings[i];
-      var indent = (h.level - 1) * 12;
-      html.push(
-        '<div style="padding-left:' + indent + 'px"><a href="#' +
-          escapeHtml(h.id) + '">' +
-          escapeHtml(h.text) +
-          '</a></div>'
-      );
-    }
-    nav.innerHTML = html.join("");
-  }
-
-  function setupTocClick() {
-    var nav = document.getElementById("leanoteNavContentMd");
-    if (!nav) return;
-    nav.addEventListener("click", function(e) {
-      var target = e.target;
-      if (!target || target.tagName.toLowerCase() !== "a") return;
-      e.preventDefault();
-      var id = target.getAttribute("href");
-      if (!id || id.charAt(0) !== "#") return;
-      var h = document.getElementById(id.slice(1));
-      if (h && typeof h.scrollIntoView === "function") {
-        h.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
-    });
-  }
-
-  function setupFind(input) {
-    var host = document.getElementById("mdEditor");
+  function createFindBar() {
     if (!host || document.getElementById("mdFindBar")) return;
-
     var bar = document.createElement("div");
     bar.id = "mdFindBar";
     bar.setAttribute("role", "search");
@@ -180,64 +72,118 @@
     var index = -1;
     var query = "";
 
-    function isMarkdownActive() {
-      if (!host || getComputedStyle(host).display === "none") return false;
-      if (typeof Note !== "undefined" && Note.cache && Note.curNoteId && Note.cache[Note.curNoteId]) {
-        return !!Note.cache[Note.curNoteId].IsMarkdown;
-      }
-      return true;
+    function root() {
+      return host.querySelector("#vditor .vditor-ir .vditor-reset") ||
+        host.querySelector("#vditor .vditor-ir");
     }
 
-    function compute() {
-      query = field.value || "";
+    function buildIndex() {
+      var rootEl = root();
       matches = [];
-      index = -1;
-      if (!query) {
+      query = field.value || "";
+      if (!rootEl || !query) {
         count.textContent = "0/0";
-        return;
+        return { text: "", segs: [] };
       }
-      var haystack = input.value.toLowerCase();
+      var walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, null);
+      var segs = [];
+      var text = "";
+      var node;
+      while ((node = walker.nextNode())) {
+        var value = node.nodeValue || "";
+        if (!value) continue;
+        segs.push({ node: node, start: text.length, end: text.length + value.length });
+        text += value;
+      }
+      var haystack = text.toLowerCase();
       var needle = query.toLowerCase();
       var pos = 0;
-      while (needle && (pos = haystack.indexOf(needle, pos)) !== -1) {
+      while ((pos = haystack.indexOf(needle, pos)) !== -1) {
         matches.push(pos);
-        pos += needle.length;
+        pos += Math.max(needle.length, 1);
       }
       if (!matches.length) count.textContent = "0/0";
+      return { text: text, segs: segs };
     }
 
-    function scrollTo(pos) {
-      var line = input.value.slice(0, pos).split("\n").length;
-      var lineHeight = parseFloat(getComputedStyle(input).lineHeight) || 22;
-      input.scrollTop = Math.max(0, (line - 3) * lineHeight);
-    }
-
-    function selectAt(i) {
-      if (!matches.length) {
-        count.textContent = "0/0";
-        return;
+    function locate(index, segs) {
+      for (var i = 0; i < segs.length; i++) {
+        var s = segs[i];
+        if (index >= s.start && index <= s.end) {
+          return { node: s.node, offset: Math.min(index - s.start, s.node.nodeValue.length) };
+        }
       }
+      var last = segs[segs.length - 1];
+      return last ? { node: last.node, offset: last.node.nodeValue.length } : null;
+    }
+
+    function makeRange(start, end, segs) {
+      var s = locate(start, segs);
+      var e = locate(end, segs);
+      if (!s || !e) return null;
+      try {
+        var range = document.createRange();
+        range.setStart(s.node, s.offset);
+        range.setEnd(e.node, e.offset);
+        return range;
+      } catch (err) {
+        return null;
+      }
+    }
+
+    function clearHighlights() {
+      try {
+        if (window.CSS && CSS.highlights) {
+          CSS.highlights.delete("leanote-find");
+          CSS.highlights.delete("leanote-find-current");
+        }
+      } catch (e) {}
+    }
+
+    function setHighlights(idx, current) {
+      if (!window.CSS || !CSS.highlights || typeof Highlight === "undefined") return false;
+      try {
+        var ranges = [];
+        for (var i = 0; i < matches.length; i++) {
+          var r = makeRange(matches[i], matches[i] + query.length, idx.segs);
+          if (r) ranges.push(r);
+        }
+        if (ranges.length) CSS.highlights.set("leanote-find", new Highlight(...ranges));
+        else CSS.highlights.delete("leanote-find");
+        if (current >= 0 && ranges[current]) {
+          CSS.highlights.set("leanote-find-current", new Highlight(ranges[current]));
+        } else {
+          CSS.highlights.delete("leanote-find-current");
+        }
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function selectAt(i, idx) {
+      if (!matches.length) { count.textContent = "0/0"; return; }
       index = (i + matches.length) % matches.length;
-      var start = matches[index];
-      var end = start + query.length;
-      input.focus();
-      input.setSelectionRange(start, end);
-      scrollTo(start);
+      var range = makeRange(matches[index], matches[index] + query.length, idx.segs);
+      if (!range) return;
+      setHighlights(idx, index);
+      try {
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        var el = range.startContainer.parentElement;
+        if (el && el.scrollIntoView) el.scrollIntoView({ block: "center", inline: "nearest" });
+      } catch (e) {}
       count.textContent = (index + 1) + "/" + matches.length;
     }
 
-    function searchFromSelection() {
-      compute();
-      if (!matches.length) return;
-      var from = input.selectionEnd || 0;
-      var next = 0;
-      for (var i = 0; i < matches.length; i++) {
-        if (matches[i] >= from) {
-          next = i;
-          break;
-        }
+    function search() {
+      var idx = buildIndex();
+      clearHighlights();
+      if (matches.length) {
+        setHighlights(idx, 0);
+        selectAt(0, idx);
       }
-      selectAt(next);
     }
 
     function open() {
@@ -245,20 +191,22 @@
       bar.classList.add("open");
       field.focus();
       field.select();
-      if (field.value) searchFromSelection();
+      if (field.value) search();
     }
 
     function close() {
       bar.classList.remove("open");
-      input.focus();
+      clearHighlights();
+      if (vditor && ready) vditor.focus();
     }
 
-    field.addEventListener("input", searchFromSelection);
+    field.addEventListener("input", search);
     bar.addEventListener("keydown", function(e) {
       if (e.key === "Enter") {
         e.preventDefault();
-        if (!matches.length) searchFromSelection();
-        else selectAt(index + (e.shiftKey ? -1 : 1));
+        var idx = buildIndex();
+        if (!matches.length) return;
+        selectAt(index + (e.shiftKey ? -1 : 1), idx);
       } else if (e.key === "Escape") {
         e.preventDefault();
         close();
@@ -268,13 +216,10 @@
       btn.addEventListener("mousedown", function(e) { e.preventDefault(); });
       btn.addEventListener("click", function() {
         var act = btn.getAttribute("data-act");
-        if (act === "prev") {
-          if (!matches.length) searchFromSelection(); else selectAt(index - 1);
-        } else if (act === "next") {
-          if (!matches.length) searchFromSelection(); else selectAt(index + 1);
-        } else {
-          close();
-        }
+        if (act === "close") { close(); return; }
+        var idx = buildIndex();
+        if (!matches.length) return;
+        selectAt(index + (act === "prev" ? -1 : 1), idx);
       });
     });
 
@@ -290,71 +235,132 @@
     }, true);
   }
 
+  /* ---------- public MD API ---------- */
+
+  window.MD = window.MD || {};
+  MD.setContent = function(content) {
+    pending = content || "";
+    if (vditor && ready) {
+      vditor.setValue(pending, true);
+      pending = "";
+      schedulePreview();
+      if (document.getElementById("mdFindBar") &&
+          document.getElementById("mdFindBar").classList.contains("open")) {
+        var field = document.getElementById("mdFindInput");
+        if (field) field.dispatchEvent(new Event("input"));
+      }
+    }
+  };
+  MD.getContent = function() {
+    return vditor && ready ? vditor.getValue() : pending;
+  };
+  MD.insertLink = function(link, text, isImage) {
+    link = link || "";
+    var label = text || "";
+    var md = isImage ? "![" + label + "](" + link + ")" : "[" + (label || link) + "](" + link + ")";
+    if (vditor && ready) {
+      vditor.insertValue(md, true);
+      schedulePreview();
+    } else {
+      pending += md;
+    }
+  };
+  MD.clearUndo = function() {
+    if (vditor && ready) vditor.clearStack();
+  };
+  MD.focus = function() {
+    if (vditor && ready) vditor.focus();
+  };
+  MD.onResize = function() {};
+  MD.resize = function() {};
+  MD.toggleToAce = function() {};
+  MD.toggleToLight = function() {};
+  MD.setModeName = function() {};
+  MD.changeAceKeyboardMode = function() {};
+  MD.setTheme = function(theme) {
+    applyTheme(theme);
+  };
+  window.MarkdownEditor = {
+    refreshPreview: function() {
+      if (vditor && ready) schedulePreview();
+    }
+  };
+
   function init() {
-    var input = ensureTextareaEditor();
-    var preview = document.getElementById("wmd-preview");
-    if (!input || !preview) return;
-
-    var doRender = function() {
-      preview.innerHTML = DOMPurify.sanitize(renderMarkdown(input.value), PURIFY_CONFIG);
-      buildToc();
-    };
-
-    function debounce(fn, delay) {
-      var timer = null;
-      return function() {
-        clearTimeout(timer);
-        timer = setTimeout(fn, delay);
-      };
+    host = document.getElementById("mdEditor");
+    if (!host || host.querySelector("#vditor")) return;
+    if (typeof Vditor === "undefined") {
+      console.error("Vditor not loaded");
+      return;
     }
 
-    var debouncedRender = debounce(doRender, 120);
-    input.addEventListener("input", debouncedRender);
+    var mount = document.createElement("div");
+    mount.id = "vditor";
+    host.appendChild(mount);
+    createFindBar();
 
-    window.MD = window.MD || {};
+    try {
+      vditor = new Vditor(mount, {
+        cdn: cdnBase(),
+        mode: "ir",
+        value: pending,
+        height: "100%",
+        minHeight: 200,
+        placeholder: "开始写 Markdown…",
+        lang: "zh_CN",
+        icon: "ant",
+        theme: isDarkTheme() ? "dark" : "classic",
+        cache: { enable: false },
+        counter: { enable: false },
+        resize: { enable: false },
+        link: { isOpen: false },
+        outline: { enable: true, position: "left" },
+        toolbar: [
+          "headings", "bold", "italic", "strike", "|",
+          "list", "ordered-list", "check", "quote", "line", "code", "inline-code",
+          "link", "table", "|", "undo", "redo", "|", "outline", "fullscreen"
+        ],
+        preview: {
+          delay: 120,
+          hljs: { enable: true, lineNumber: false, style: "github" },
+          markdown: {
+            sanitize: true,
+            toc: false,
+            mark: true,
+            footnotes: true,
+            gfmAutoLink: true
+          },
+          theme: { current: isDarkTheme() ? "dark" : "light" }
+        },
+        input: function() {
+          schedulePreview();
+        },
+        after: function() {
+          ready = true;
+          host.classList.add("vditor-ready");
+          if (pending) {
+            vditor.setValue(pending, true);
+            pending = "";
+          }
+          if (desiredTheme) applyTheme(desiredTheme);
+          applyReadOnly();
+          schedulePreview();
+        }
+      });
+    } catch (e) {
+      console.error("Vditor init failed", e);
+      mount.remove();
+      return;
+    }
 
-    window.MD.focus = function() {
-      input.focus();
-    };
-
-    window.MD.setContent = function(content) {
-      input.value = content || "";
-      doRender();
-    };
-
-    window.MD.getContent = function() {
-      return input.value || "";
-    };
-
-    window.MD.onResize = function() {};
-    window.MD.resize = function() {};
-    window.MD.clearUndo = function() {};
-    window.MD.toggleToAce = function() {};
-    window.MD.toggleToLight = function() {};
-    window.MD.setModeName = function() {};
-    window.MD.changeAceKeyboardMode = function() {};
-
-    window.MD.insertLink = function(link, text, isImage) {
-      link = link || "";
-      var start = input.selectionStart || 0;
-      var end = input.selectionEnd || start;
-      var selected = input.value.substring(start, end);
-      var label = text || selected || (isImage ? "image" : "link");
-      var inserted = isImage
-        ? "![" + label + "](" + link + ")"
-        : "[" + label + "](" + link + ")";
-      input.setRangeText(inserted, start, end, "end");
-      doRender();
-      input.focus();
-    };
-
-    window.MarkdownEditor = {
-      refreshPreview: doRender
-    };
-
-    setupTocClick();
-    setupFind(input);
-    doRender();
+    new MutationObserver(applyReadOnly).observe(host, { attributes: true, attributeFilter: ["class"] });
+    host.addEventListener("paste", function(e) {
+      try {
+        if (typeof pasteImage === "function") pasteImage(e);
+      } catch (err) {
+        console.error(err);
+      }
+    }, true);
   }
 
   if (document.readyState === "loading") {

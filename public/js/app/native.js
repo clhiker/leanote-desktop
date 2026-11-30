@@ -238,7 +238,7 @@ const openContextmenu = function (e, canCut2, canPaste2) {
     menu.popup(e.originalEvent.x, e.originalEvent.y);
 };
 
-$('#noteTitle, #searchNoteInput, #searchNotebookForList, #addTagInput, #left-column, #preview-contents, #editorContent, #presentation').on('contextmenu', openContextmenu);
+$('#noteTitle, #searchNoteInput, #searchNotebookForList, #addTagInput, #left-column, #preview-contents, #vditor, #editorContent, #presentation').on('contextmenu', openContextmenu);
 $('body').on('contextmenu', '.history-content', function (e) {
     openContextmenu(e, false, false);
 });
