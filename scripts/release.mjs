@@ -112,7 +112,13 @@ function run(cmd, args, options = {}) {
   const cwd = options.cwd || ROOT;
   if (opts.dryRun) { log(`DRY  ${rel(cwd)}$ ${cmd} ${args.join(' ')}`); return; }
   if (opts.verbose) log(`RUN  ${rel(cwd)}$ ${cmd} ${args.join(' ')}`);
-  const r = spawnSync(cmd, args, { cwd, stdio: 'inherit', env: process.env });
+  const r = spawnSync(cmd, args, {
+    cwd,
+    stdio: 'inherit',
+    env: process.env,
+    // Windows 的 npx.cmd / gradlew.bat 必须通过 shell 启动
+    shell: HOST === 'win32' && /\.(cmd|bat)$/i.test(cmd),
+  });
   if (r.error) throw new Error(`${cmd}: ${r.error.message}`);
   if (r.status !== 0) throw new Error(`${cmd} exited with ${r.status}`);
 }
@@ -203,7 +209,9 @@ function targetPlan(target) {
     if (HOST !== 'darwin') return { ok: false, reason: 'requires macOS + Xcode' };
     if (!findXcode()) return { ok: false, reason: 'xcodebuild not found' };
     if (!capCli()) return { ok: false, reason: 'Capacitor CLI not installed' };
-    if (!exists('ios/App/App.xcworkspace')) return { ok: false, reason: 'ios/ missing (run npm run mobile:init)' };
+    if (!exists('ios/App/App.xcworkspace') && !exists('ios/App/App.xcodeproj')) {
+      return { ok: false, reason: 'ios/ missing (run npm run mobile:init -- ios)' };
+    }
     return { ok: true };
   }
   return { ok: false, reason: 'unknown target' };
@@ -439,6 +447,15 @@ function findFile(dir, ext) {
   }
   return '';
 }
+function iosProjectArgs() {
+  if (exists(path.join(ROOT, 'ios/App/App.xcworkspace'))) {
+    return ['-workspace', 'ios/App/App.xcworkspace'];
+  }
+  if (exists(path.join(ROOT, 'ios/App/App.xcodeproj'))) {
+    return ['-project', 'ios/App/App.xcodeproj'];
+  }
+  throw new Error('ios project not found (xcworkspace/xcodeproj)');
+}
 function buildIos() {
   const p = targetPlan('ios');
   if (!p.ok) return mark('ios', 'skipped', p.reason);
@@ -450,6 +467,7 @@ function buildIos() {
   if (exists(path.join(ROOT, 'ios/App/Podfile')) && hasCommand('pod')) {
     run('pod', ['install'], { cwd: path.join(ROOT, 'ios/App') });
   }
+  const projectArgs = iosProjectArgs();
 
   const signed = iosSigning();
   if (!signed && process.env.IOS_REQUIRE_SIGNING === '1') {
@@ -460,7 +478,7 @@ function buildIos() {
     const archive = path.join(work, 'App.xcarchive');
     const exportDir = path.join(work, 'export');
     mkdir(work);
-    run('xcodebuild', ['-workspace', 'ios/App/App.xcworkspace', '-scheme', 'App',
+    run('xcodebuild', [...projectArgs, '-scheme', 'App',
       '-configuration', 'Release', '-destination', 'generic/platform=iOS',
       '-archivePath', archive, 'archive', `DEVELOPMENT_TEAM=${process.env.IOS_TEAM_ID}`,
       `MARKETING_VERSION=${VERSION}`, `CURRENT_PROJECT_VERSION=${BUILD_NUMBER}`,
@@ -478,7 +496,7 @@ function buildIos() {
   } else {
     const work = path.join(DIST_ROOT, '.work/ios/sim');
     mkdir(work);
-    run('xcodebuild', ['-workspace', 'ios/App/App.xcworkspace', '-scheme', 'App',
+    run('xcodebuild', [...projectArgs, '-scheme', 'App',
       '-configuration', 'Release', '-sdk', 'iphonesimulator', '-destination', 'generic/platform=iOS Simulator',
       'CODE_SIGNING_ALLOWED=NO', `CONFIGURATION_BUILD_DIR=${work}`, 'build']);
     const app = path.join(work, 'App.app');
@@ -580,6 +598,7 @@ function writeMetadata() {
     artifacts,
   };
   if (opts.dryRun) { log('DRY  write SHA256SUMS / release.json'); return; }
+  fs.mkdirSync(VERSION_DIR, { recursive: true });
   fs.writeFileSync(path.join(VERSION_DIR, 'SHA256SUMS'), sums);
   fs.writeFileSync(path.join(VERSION_DIR, 'release.json'), JSON.stringify(manifest, null, 2) + '\n');
   log(`metadata: ${rel(path.join(VERSION_DIR, 'SHA256SUMS'))} (${artifacts.length} artifacts)`);
