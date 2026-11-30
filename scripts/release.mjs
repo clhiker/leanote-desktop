@@ -389,7 +389,7 @@ function collectAndroid(out) {
     if (!isDir(dir)) continue;
     for (const f of fs.readdirSync(dir)) {
       if (!f.endsWith('.' + ext)) continue;
-      const suffix = /unsigned/i.test(f) ? 'unsigned' : 'signed';
+      const suffix = androidSigning() && !/unsigned/i.test(f) ? 'signed' : 'unsigned';
       const src = path.join(dir, f);
       const dst = path.join(out, `Leanote-${VERSION}-android-${suffix}.${ext}`);
       if (!opts.dryRun) fs.copyFileSync(src, dst);
