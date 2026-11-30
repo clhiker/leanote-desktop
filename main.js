@@ -1,6 +1,8 @@
 // var app = require('electron').app;  // Module to control application life.
 
 const {app, BrowserWindow, Tray, Menu, ipcMain: ipc} = require('electron');
+const fs = require('fs');
+const path = require('path');
 
 const isDebugMode = process.argv.includes('--devtools');
 
@@ -179,10 +181,40 @@ function bindEvents(win) {
 
 }
 
+function themeFilePath() {
+    return path.join(app.getPath('appData'), 'leanote', 'theme.json');
+}
+
+function initTheme() {
+    // 同步读取，供 note.html 首屏在渲染前拿到已保存主题
+    ipc.on('theme-get', (event) => {
+        let theme = null;
+        try {
+            const doc = JSON.parse(fs.readFileSync(themeFilePath(), 'utf8'));
+            if (doc && typeof doc.theme === 'string') theme = doc.theme;
+        } catch (e) {
+            // 没有保存过主题
+        }
+        event.returnValue = theme;
+    });
+    ipc.on('theme-set', (event, theme) => {
+        try {
+            const file = themeFilePath();
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, JSON.stringify({ theme: String(theme || '') }));
+        } catch (e) {
+            console.error('save theme failed', e);
+        }
+    });
+}
+
 function openIt() {
     // 数据库
     DB.init();
     clipboardMain.init();
+
+    // 主题持久化：打包后 public/config.js 在 asar 内只读，改存用户数据目录
+    initTheme();
 
     // 协议
     leanoteProtocol.init();

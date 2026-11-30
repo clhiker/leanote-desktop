@@ -37,17 +37,27 @@
 <link rel="stylesheet" href="public/themes/themes/modern-light/theme.css" type="text/css" id="theme"/>
 
 <script>
-// 在首屏绘制前应用配置里的主题，避免旧主题用户看到现代样式闪烁
+// 在首屏绘制前应用已保存主题：优先用户数据目录，其次 public/config.js
 (function () {
-  var dir = 'modern-light';
+  var dir = null;
   try {
-    var fs = require('fs');
-    var path = require('path');
-    var src = fs.readFileSync(path.join(__dirname, 'public/config.js'), 'utf8');
-    var m = /"theme"\s*:\s*"([A-Za-z0-9_-]*)"/.exec(src);
-    if (m) dir = (m[1] || '').toLowerCase();
+    var saved = require('electron').ipcRenderer.sendSync('theme-get');
+    if (saved !== null && saved !== undefined) dir = String(saved).toLowerCase();
   } catch (e) {
-    // 读取失败时保留 modern-light 默认值
+    // 非 Electron 环境或读取失败，走 config.js
+  }
+
+  if (dir === null || !/^[a-z0-9_-]*$/.test(dir)) {
+    dir = 'modern-light';
+    try {
+      var fs = require('fs');
+      var path = require('path');
+      var src = fs.readFileSync(path.join(__dirname, 'public/config.js'), 'utf8');
+      var m = /"theme"\s*:\s*"([A-Za-z0-9_-]*)"/.exec(src);
+      if (m) dir = (m[1] || '').toLowerCase();
+    } catch (e) {
+      // 读取失败时保留 modern-light 默认值
+    }
   }
 
   var root = document.documentElement;

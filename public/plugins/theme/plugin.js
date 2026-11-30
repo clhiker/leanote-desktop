@@ -92,6 +92,10 @@ define(function() {
 
 			window.Theme = me;
 			Config.theme = themeDir;
+			// 打包后 config.js 在 asar 内只读，主题以用户数据目录为准
+			try {
+				Api.ipc.send('theme-set', themeDir);
+			} catch(e) {}
 			var ok = Api.writeConfig(Config);
 
 			// 将其它的不选中
@@ -139,9 +143,13 @@ define(function() {
 		// 打开后
 		onOpenAfter: function() {
 			var me = this;
-			
-			// 修改主题
-			me.changeTheme(Config.theme || '');
+
+			// 优先使用用户数据目录里保存的主题；没有再用 config.js
+			var saved = null;
+			try {
+				saved = Api.ipc.sendSync('theme-get');
+			} catch(e) {}
+			me.changeTheme(saved !== null && saved !== undefined ? saved : (Config.theme || ''));
 		},
 		// 关闭时需要运行的
 		onClose: function() {
