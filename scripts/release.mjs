@@ -37,6 +37,12 @@ const opts = {
   buildNumber: '',
   version: '',
   targets: '',
+  publish: '',
+  tag: '',
+  tokenFile: '',
+  draft: true,
+  prerelease: null,
+  proxy: '',
   positional: [],
 };
 for (let i = 0; i < argv.length; i++) {
@@ -54,10 +60,25 @@ for (let i = 0; i < argv.length; i++) {
   else if (a.startsWith('--version=')) opts.version = a.slice(10);
   else if (a === '--targets') opts.targets = argv[++i] || '';
   else if (a.startsWith('--targets=')) opts.targets = a.slice(10);
+  else if (a === '--publish') opts.publish = argv[++i] || '';
+  else if (a.startsWith('--publish=')) opts.publish = a.slice(10);
+  else if (a === '--tag') opts.tag = argv[++i] || '';
+  else if (a.startsWith('--tag=')) opts.tag = a.slice(6);
+  else if (a === '--token-file') opts.tokenFile = argv[++i] || '';
+  else if (a.startsWith('--token-file=')) opts.tokenFile = a.slice(13);
+  else if (a === '--no-draft') opts.draft = false;
+  else if (a === '--prerelease') opts.prerelease = true;
+  else if (a === '--no-prerelease') opts.prerelease = false;
+  else if (a === '--proxy') opts.proxy = argv[++i] || '';
+  else if (a.startsWith('--proxy=')) opts.proxy = a.slice(8);
   else if (a === '-h' || a === '--help') opts.positional.push('help');
   else if (a.startsWith('-')) die(`unknown option: ${a}`);
   else opts.positional.push(a);
 }
+if (opts.publish && opts.publish !== 'github' && opts.publish !== 'none') {
+  die(`unsupported --publish value: ${opts.publish} (use github or none)`);
+}
+if (opts.publish === 'none') opts.publish = '';
 
 const command = opts.positional[0] || 'help';
 const VERSION = opts.version || process.env.VERSION || pkg.version;
@@ -289,16 +310,21 @@ function patchAndroidManifest() {
   }
   writeFile(file, text);
 }
-function mobileInit() {
+function mobileInit(platform) {
+  if (platform && platform !== 'android' && platform !== 'ios') die(`unknown mobile platform: ${platform}`);
   mobilePrepare();
   if (!capCli()) die('Capacitor CLI not installed; run npm install');
-  if (!isDir(path.join(ROOT, 'android'))) run(NPX, ['cap', 'add', 'android']);
-  if (HOST === 'darwin' && !isDir(path.join(ROOT, 'ios'))) run(NPX, ['cap', 'add', 'ios']);
-  for (const p of ['android', 'ios']) {
-    if (isDir(path.join(ROOT, p))) {
-      run(NPX, ['cap', 'sync', p]);
-      if (p === 'android') patchAndroidManifest();
+  const wanted = platform
+    ? [platform]
+    : ['android', ...(HOST === 'darwin' ? ['ios'] : [])];
+  for (const p of wanted) {
+    if (p === 'ios' && HOST !== 'darwin') {
+      warn('iOS project generation requires macOS');
+      continue;
     }
+    if (!isDir(path.join(ROOT, p))) run(NPX, ['cap', 'add', p]);
+    run(NPX, ['cap', 'sync', p]);
+    if (p === 'android') patchAndroidManifest();
   }
   log('mobile projects ready');
 }
@@ -518,6 +544,11 @@ function writeMetadata() {
   }));
   const targetMap = new Map(previousTargets.map(t => [t.name, t]));
   for (const t of summarizeResults(results)) targetMap.set(t.name, t);
+  for (const name of (process.env.RELEASE_BUILT_TARGETS || '').split(',').map(s => s.trim()).filter(Boolean)) {
+    if (!targetMap.has(name)) {
+      targetMap.set(name, { name, status: 'built', reason: '', output: `dist/${VERSION}/${name}`, degraded: false });
+    }
+  }
   const targetOrder = ['linux', 'win', 'mac', 'android', 'ios'];
   const targetResults = [
     ...targetOrder.filter(n => targetMap.has(n)).map(n => targetMap.get(n)),
@@ -552,6 +583,149 @@ function writeMetadata() {
   fs.writeFileSync(path.join(VERSION_DIR, 'SHA256SUMS'), sums);
   fs.writeFileSync(path.join(VERSION_DIR, 'release.json'), JSON.stringify(manifest, null, 2) + '\n');
   log(`metadata: ${rel(path.join(VERSION_DIR, 'SHA256SUMS'))} (${artifacts.length} artifacts)`);
+}
+
+function resolveGithubToken() {
+  let token = (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '').trim();
+  if (!token && opts.tokenFile) {
+    try {
+      const src = fs.readFileSync(opts.tokenFile, 'utf8');
+      const m = /^\s*(?:export\s+)?(?:GITHUB_TOKEN|GH_TOKEN)\s*=\s*["']?([^"'\s]+)["']?\s*$/m.exec(src);
+      token = (m ? m[1] : src).trim();
+    } catch (e) {
+      die(`cannot read token file: ${opts.tokenFile}`);
+    }
+  }
+  return token;
+}
+function resolveGithubRepo() {
+  if (process.env.GITHUB_REPOSITORY && /^[^/]+\/[^/]+$/.test(process.env.GITHUB_REPOSITORY)) {
+    return process.env.GITHUB_REPOSITORY;
+  }
+  const r = capture('git', ['remote', 'get-url', 'origin']);
+  const m = /github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?$/.exec(r.out || '');
+  if (!m) die('cannot detect GitHub repo; set GITHUB_REPOSITORY=owner/repo');
+  return `${m[1]}/${m[2]}`;
+}
+function githubProxy() {
+  return opts.proxy || process.env.RELEASE_PROXY || process.env.ALL_PROXY || process.env.all_proxy ||
+    process.env.HTTPS_PROXY || process.env.https_proxy || '';
+}
+function curlCall(args) {
+  const all = ['-sS', '-L'];
+  const proxy = githubProxy();
+  if (proxy) all.push('-x', proxy);
+  all.push(...args, '-w', '\n%{http_code}');
+  const r = spawnSync('curl', all, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  if (r.error) throw new Error(`curl: ${r.error.message}`);
+  if (r.status !== 0) throw new Error(`curl exited ${r.status}: ${(r.stderr || '').trim()}`);
+  const out = r.stdout || '';
+  const idx = out.lastIndexOf('\n');
+  return {
+    status: parseInt(out.slice(idx + 1).trim(), 10),
+    body: out.slice(0, idx),
+  };
+}
+function publishGithub() {
+  const token = resolveGithubToken();
+  const repo = resolveGithubRepo();
+  const tag = opts.tag || `v${VERSION}`;
+  if (!/^[A-Za-z0-9._/-]+$/.test(tag)) die(`invalid tag: ${tag}`);
+  const draft = opts.draft;
+  const prerelease = opts.prerelease === null ? VERSION.includes('-') : opts.prerelease;
+
+  const files = [...new Set([
+    ...artifactFiles(),
+    path.join(VERSION_DIR, 'SHA256SUMS'),
+    path.join(VERSION_DIR, 'release.json'),
+  ].filter(f => exists(f) && fs.statSync(f).isFile()))].sort();
+  if (!files.length) die(`no artifacts to publish under ${rel(VERSION_DIR)}`);
+
+  if (opts.dryRun) {
+    log(`DRY  publish github: ${repo} tag=${tag} draft=${draft} prerelease=${prerelease}`);
+    for (const f of files) log(`DRY  upload ${rel(f)}`);
+    return;
+  }
+  if (!token) die('GITHUB_TOKEN/GH_TOKEN is required (or use --token-file)');
+  if (!hasCommand('curl')) die('curl is required for GitHub publishing');
+
+  const commit = capture('git', ['rev-parse', 'HEAD']).out.trim();
+  const request = (method, url, options = {}) => {
+    const args = ['-X', method, '-H', `Authorization: Bearer ${token}`,
+      '-H', 'Accept: application/vnd.github+json', '-H', 'X-GitHub-Api-Version: 2022-11-28'];
+    if (options.json !== undefined) {
+      args.push('-H', 'Content-Type: application/json', '--data-binary', JSON.stringify(options.json));
+    }
+    if (options.file) {
+      args.push('-H', 'Content-Type: application/octet-stream', '--data-binary', `@${options.file}`);
+    }
+    args.push(url);
+    return curlCall(args);
+  };
+  const parse = body => { try { return JSON.parse(body); } catch { return null; } };
+
+  let relInfo = null;
+  const got = request('GET', `https://api.github.com/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`);
+  if (got.status === 200) {
+    relInfo = parse(got.body);
+  } else if (got.status === 404) {
+    const created = request('POST', `https://api.github.com/repos/${repo}/releases`, {
+      json: {
+        tag_name: tag,
+        target_commitish: commit || undefined,
+        name: `Leanote ${VERSION}`,
+        draft,
+        prerelease,
+        generate_release_notes: true,
+      },
+    });
+    if (created.status !== 201) {
+      // 并发创建时可能已存在，再取一次
+      const again = request('GET', `https://api.github.com/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`);
+      if (again.status !== 200) die(`create release failed (${created.status}): ${created.body}`);
+      relInfo = parse(again.body);
+    } else {
+      relInfo = parse(created.body);
+    }
+  } else {
+    die(`get release failed (${got.status}): ${got.body}`);
+  }
+  if (!relInfo || !relInfo.id) die('invalid release response');
+
+  if (!relInfo.draft && !opts.force) {
+    die(`release ${tag} is already published; bump version or use --force`);
+  }
+
+  log(`release ${tag} (${relInfo.draft ? 'draft' : 'published'}): ${relInfo.html_url}`);
+  const assets = Array.isArray(relInfo.assets) ? relInfo.assets : [];
+  const byName = new Map(assets.map(a => [a.name, a]));
+  const uploadBase = String(relInfo.upload_url).replace(/\{.*\}$/, '');
+
+  for (const file of files) {
+    const name = path.basename(file);
+    const old = byName.get(name);
+    if (old) {
+      const del = request('DELETE', `https://api.github.com/repos/${repo}/releases/assets/${old.id}`);
+      if (del.status !== 204 && del.status !== 200) {
+        die(`delete old asset ${name} failed (${del.status}): ${del.body}`);
+      }
+    }
+    const up = request('POST', `${uploadBase}?name=${encodeURIComponent(name)}`, { file });
+    if (up.status < 200 || up.status >= 300) die(`upload ${name} failed (${up.status}): ${up.body}`);
+    log(`  uploaded ${name}`);
+  }
+
+  if (!relInfo.draft) {
+    log('release already published; assets replaced');
+  } else if (!draft) {
+    const patched = request('PATCH', `https://api.github.com/repos/${repo}/releases/${relInfo.id}`, {
+      json: { draft: false },
+    });
+    if (patched.status !== 200) die(`publish release failed (${patched.status}): ${patched.body}`);
+    log(`published: ${relInfo.html_url}`);
+  } else {
+    log(`draft ready: ${relInfo.html_url} (publish in GitHub UI when verified)`);
+  }
 }
 
 function clean() {
@@ -618,6 +792,7 @@ function runTargets(list) {
   }
   if (results.some(r => r.status === 'failed')) process.exit(1);
   if (opts.strict && results.some(r => r.status === 'skipped')) process.exit(3);
+  if (opts.publish) publishGithub();
 }
 
 function usage() {
@@ -633,7 +808,8 @@ function usage() {
     `  icons                 regenerate desktop icons (ImageMagick)\n\n` +
     `Options:\n` +
     `  --dry-run  --strict  --force  --build-number N  --targets a,b\n` +
-    `  --no-checksums  --verbose\n\n` +
+    `  --publish github  --tag vX.Y.Z  --token-file FILE  --no-draft  --prerelease\n` +
+    `  --proxy URL  --no-checksums  --verbose\n\n` +
     `Env signing: CSC_LINK, APPLE_*, ANDROID_KEYSTORE_*, IOS_TEAM_ID/IOS_SIGNING_IDENTITY.\n` +
     `Env mobile: MOBILE_DEFAULT_SERVER, MOBILE_ALLOW_HTTP=0, ANDROID_HOME, JAVA_HOME.`);
 }
@@ -641,9 +817,9 @@ function usage() {
 try {
   if (command === 'help') usage();
   else if (command === 'check') { opts.dryRun = true; runTargets(targetsFor('all')); }
-  else if (command === 'mobile:init') mobileInit();
+  else if (command === 'mobile:init') mobileInit(opts.positional[1]);
   else if (command === 'mobile:sync') mobileSync(opts.positional[1]);
-  else if (command === 'checksums') writeMetadata();
+  else if (command === 'checksums') { writeMetadata(); if (opts.publish) publishGithub(); }
   else if (command === 'clean') clean();
   else if (command === 'icons') icons();
   else runTargets(targetsFor(command));

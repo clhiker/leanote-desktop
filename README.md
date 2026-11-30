@@ -92,7 +92,52 @@ Android/iOS 不是桌面 UI 的移植：Capacitor 壳只提供服务器地址落
 - 已有系统 fpm 时设置 `USE_SYSTEM_FPM=1` 并把 fpm 放进 `PATH`
 - 下载 Electron 或 fpm 卡住时可设置 `https_proxy`/`all_proxy`，或显式设置 `ELECTRON_MIRROR` / `ELECTRON_BUILDER_BINARIES_MIRROR`
 
-### 4. npm scripts
+### 4. GitHub Release
+
+本地构建完成后可直接上传到 GitHub Release（默认创建 **draft**）：
+
+```shell
+# token 可以来自 GITHUB_TOKEN 环境变量，或 --token-file 指向的文件
+node scripts/release.mjs checksums --publish github --tag v1.0.0 \
+  --token-file ~/.config/leanote-desktop/github.env \
+  --proxy socks5h://127.0.0.1:1080
+
+# 校验后自动发布，而不是保留 draft
+node scripts/release.mjs checksums --publish github --tag v1.0.0 --no-draft
+
+# 已发布的 release 替换 assets（谨慎使用）
+node scripts/release.mjs checksums --publish github --tag v1.0.0 --force
+```
+
+- 默认 tag 为 `v<version>`，可用 `--tag` 覆盖
+- 版本号含 `-`（如 `1.0.0-beta.1`）时自动标记 prerelease
+- 上传内容：`dist/<version>/` 下所有安装包 + `SHA256SUMS` + `release.json`
+- Release 已发布后默认拒绝覆盖，避免用户下载到不一致的包
+
+自动发布使用 `.github/workflows/release.yml`：
+
+- 推送 `v*` tag，或在 Actions 手动输入版本触发
+- Linux/Windows/macOS/Android/iOS 分平台矩阵构建
+- 最后一个 job 汇总产物并创建 draft Release，确认后在 GitHub UI 发布
+- Android/iOS 未配置签名时分别产出 unsigned APK 和 simulator zip
+
+需要的仓库 Secrets：
+
+| Secret | 用途 |
+|---|---|
+| `CSC_LINK` / `CSC_KEY_PASSWORD` | Windows/macOS 桌面签名 |
+| `APPLE_API_KEY` / `APPLE_API_KEY_ID` / `APPLE_API_ISSUER` | macOS 公证 |
+| `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` | Android 签名 |
+| `IOS_TEAM_ID` / `IOS_SIGNING_IDENTITY` / `IOS_PROVISIONING_PROFILE` | iOS IPA（需同时在 runner 安装证书/profile） |
+
+说明：
+
+- `GITHUB_TOKEN` 由 Actions 自动提供，只需 `contents: write`
+- 不要把 `dist/`、`android/`、`ios/`、keystore 提交到仓库
+- tag 一旦发布不要移动；修复问题发新的 patch 版本
+- 移动端正式包建议走 Google Play / App Store，GitHub Release 放侧载 APK 和 simulator 包
+
+### 5. npm scripts
 
 ```shell
 npm start              # 运行 app
