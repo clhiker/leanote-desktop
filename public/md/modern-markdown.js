@@ -159,6 +159,137 @@
     });
   }
 
+  function setupFind(input) {
+    var host = document.getElementById("mdEditor");
+    if (!host || document.getElementById("mdFindBar")) return;
+
+    var bar = document.createElement("div");
+    bar.id = "mdFindBar";
+    bar.setAttribute("role", "search");
+    bar.innerHTML =
+      '<input id="mdFindInput" type="text" placeholder="在笔记中查找" autocomplete="off" spellcheck="false">' +
+      '<span id="mdFindCount">0/0</span>' +
+      '<button type="button" data-act="prev" title="上一个">&#8593;</button>' +
+      '<button type="button" data-act="next" title="下一个">&#8595;</button>' +
+      '<button type="button" data-act="close" title="关闭">&#215;</button>';
+    host.appendChild(bar);
+
+    var field = bar.querySelector("#mdFindInput");
+    var count = bar.querySelector("#mdFindCount");
+    var matches = [];
+    var index = -1;
+    var query = "";
+
+    function isMarkdownActive() {
+      if (!host || getComputedStyle(host).display === "none") return false;
+      if (typeof Note !== "undefined" && Note.cache && Note.curNoteId && Note.cache[Note.curNoteId]) {
+        return !!Note.cache[Note.curNoteId].IsMarkdown;
+      }
+      return true;
+    }
+
+    function compute() {
+      query = field.value || "";
+      matches = [];
+      index = -1;
+      if (!query) {
+        count.textContent = "0/0";
+        return;
+      }
+      var haystack = input.value.toLowerCase();
+      var needle = query.toLowerCase();
+      var pos = 0;
+      while (needle && (pos = haystack.indexOf(needle, pos)) !== -1) {
+        matches.push(pos);
+        pos += needle.length;
+      }
+      if (!matches.length) count.textContent = "0/0";
+    }
+
+    function scrollTo(pos) {
+      var line = input.value.slice(0, pos).split("\n").length;
+      var lineHeight = parseFloat(getComputedStyle(input).lineHeight) || 22;
+      input.scrollTop = Math.max(0, (line - 3) * lineHeight);
+    }
+
+    function selectAt(i) {
+      if (!matches.length) {
+        count.textContent = "0/0";
+        return;
+      }
+      index = (i + matches.length) % matches.length;
+      var start = matches[index];
+      var end = start + query.length;
+      input.focus();
+      input.setSelectionRange(start, end);
+      scrollTo(start);
+      count.textContent = (index + 1) + "/" + matches.length;
+    }
+
+    function searchFromSelection() {
+      compute();
+      if (!matches.length) return;
+      var from = input.selectionEnd || 0;
+      var next = 0;
+      for (var i = 0; i < matches.length; i++) {
+        if (matches[i] >= from) {
+          next = i;
+          break;
+        }
+      }
+      selectAt(next);
+    }
+
+    function open() {
+      if (!isMarkdownActive()) return;
+      bar.classList.add("open");
+      field.focus();
+      field.select();
+      if (field.value) searchFromSelection();
+    }
+
+    function close() {
+      bar.classList.remove("open");
+      input.focus();
+    }
+
+    field.addEventListener("input", searchFromSelection);
+    bar.addEventListener("keydown", function(e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (!matches.length) searchFromSelection();
+        else selectAt(index + (e.shiftKey ? -1 : 1));
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        close();
+      }
+    });
+    bar.querySelectorAll("button").forEach(function(btn) {
+      btn.addEventListener("mousedown", function(e) { e.preventDefault(); });
+      btn.addEventListener("click", function() {
+        var act = btn.getAttribute("data-act");
+        if (act === "prev") {
+          if (!matches.length) searchFromSelection(); else selectAt(index - 1);
+        } else if (act === "next") {
+          if (!matches.length) searchFromSelection(); else selectAt(index + 1);
+        } else {
+          close();
+        }
+      });
+    });
+
+    document.addEventListener("keydown", function(e) {
+      var key = e.key || "";
+      if ((e.ctrlKey || e.metaKey) && !e.altKey &&
+          (key === "f" || key === "F" || e.keyCode === 70) &&
+          isMarkdownActive()) {
+        e.preventDefault();
+        e.stopPropagation();
+        open();
+      }
+    }, true);
+  }
+
   function init() {
     var input = ensureTextareaEditor();
     var preview = document.getElementById("wmd-preview");
@@ -222,6 +353,7 @@
     };
 
     setupTocClick();
+    setupFind(input);
     doRender();
   }
 

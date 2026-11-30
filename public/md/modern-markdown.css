@@ -179,3 +179,66 @@
   vertical-align: -0.15em;
   display: inline;
 }
+
+/* Markdown editor find bar (Ctrl/Cmd+F) */
+#mdEditor #mdFindBar {
+  position: absolute;
+  top: 42px;
+  right: 24px;
+  z-index: 30;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--m-surface, #fff);
+  border: 1px solid var(--m-border, #ddd);
+  border-radius: 8px;
+  box-shadow: var(--m-shadow-md, 0 4px 12px rgba(0, 0, 0, 0.12));
+}
+
+#mdEditor #mdFindBar.open {
+  display: flex;
+}
+
+#mdEditor #mdFindInput {
+  width: 170px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--m-border, #ddd);
+  border-radius: 6px;
+  background: var(--m-surface-subtle, #fafafa);
+  color: var(--m-text, #333);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+#mdEditor #mdFindInput:focus {
+  border-color: var(--m-accent, #2383e2);
+  box-shadow: 0 0 0 2px var(--m-accent-soft, rgba(35, 131, 226, 0.12));
+}
+
+#mdEditor #mdFindCount {
+  min-width: 44px;
+  text-align: center;
+  color: var(--m-text-secondary, #666);
+  font-size: 12px;
+}
+
+#mdEditor #mdFindBar button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--m-text-secondary, #666);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#mdEditor #mdFindBar button:hover {
+  background: var(--m-surface-hover, rgba(0, 0, 0, 0.06));
+  color: var(--m-text, #333);
+}
