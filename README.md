@@ -118,7 +118,7 @@ node scripts/release.mjs checksums --publish github --tag v1.0.0 --force
 
 - 推送 `v*` tag，或在 Actions 手动输入版本触发
 - **当前只构建 Windows**；Linux/macOS/Android/iOS 的本地构建能力保留，后续再接入 CI
-- 构建完成后创建 draft Release，确认后在 GitHub UI 发布
+- 构建成功后**直接发布正式 Release**（`--no-draft`）；版本带 `-` 时自动标记 prerelease
 - Windows 未配置证书时产出未签名 exe
 
 需要的仓库 Secrets（当前只需要 Windows）：

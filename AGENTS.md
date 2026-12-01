@@ -19,7 +19,7 @@ npm run mobile:init             # generate Capacitor Android/iOS projects
 - In containers/VMs the `--no-sandbox --disable-gpu --in-process-gpu` flags are required. If `require('electron')` returns a string instead of the API, relaunch with `env -i` as shown in README.
 - Electron 42+ downloads its binary on first launch (not at install); set `ELECTRON_MIRROR` if GitHub is slow.
 - Tests are ad-hoc scripts run individually: `tests/contract_*.js`, `tests/release_*.mjs`. There is no lint/typecheck.
-- CI is `.github/workflows/release.yml`: tag `v*` builds **Windows only** into a draft GitHub Release (other targets are local-only for now).
+- CI is `.github/workflows/release.yml`: tag `v*` builds **Windows only** and publishes a GitHub Release directly (other targets are local-only for now).
 
 ## Architecture
 

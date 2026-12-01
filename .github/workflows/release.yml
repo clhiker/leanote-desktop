@@ -91,5 +91,5 @@ jobs:
         with:
           name: win
           path: dist/${{ env.VERSION }}/win
-      - name: Create draft GitHub Release
-        run: node scripts/release.mjs checksums --publish github --tag "$TAG"
+      - name: Create GitHub Release
+        run: node scripts/release.mjs checksums --publish github --tag "$TAG" --no-draft
