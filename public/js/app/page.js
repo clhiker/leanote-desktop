@@ -1216,6 +1216,11 @@ function fullSyncForce() {
 // 增量同步
 function _incrSync(saveNoteBefore) {
     console.log('incr sync');
+    // 本地账号无需同步, 直接返回, 不要 showSpin, 否则图标一直转
+    if (UserInfo && UserInfo.IsLocal) {
+        console.log('no sync for local account');
+        return;
+    }
     Note.showSpin();
     SyncService.incrSync();
     Note.syncProgress(2);

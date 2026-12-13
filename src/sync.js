@@ -725,7 +725,7 @@ var Sync = {
     setSyncFinished: function(hasError) {
         var me = this;
         // unconnect也会调, 所以, 一旦所有都是unconnect, 那就时不时会有进度条到100
-        if (!me.incrSyncStart || !me.incrSyncStart) {
+        if (!me.incrSyncStart) {
             return;
         }
         me.incrSyncStart = false;
@@ -734,11 +734,13 @@ var Sync = {
         Web.syncFinished(hasError);
     },
         incrSync: async function(again) {
+        const me = this;
         if (User.isLocal()) {
             console.log('no sync for local account');
+            // 本地账号无需同步, 但要收尾, 否则点击同步后图标一直转
+            me.setSyncFinished();
             return;
         }
-        const me = this;
         me._stop = false;
         me._initSyncInfo();
 
