@@ -758,7 +758,7 @@ const Note = {
 
 	// send change后, 发现内容是一样的, 此时修改本地Usn和server的一样, 下次再push
 	updateNoteUsn: function (noteId, usn) {
-		db.notes.update({NoteId: note.NoteId}, {$set: {Usn: usn, IsDirty: true}});
+		db.notes.update({NoteId: noteId}, {$set: {Usn: usn, IsDirty: true}});
 	},
 
 	// sync <- 时

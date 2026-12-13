@@ -756,51 +756,60 @@ var Sync = {
             me._reSyncAgainTimes = 0;
         }
 
-        const [lastSyncUsn] = await new Promise(resolve => User.getLastSyncState((usn, time) => resolve([usn, time])));
-        console.log('%cstep1 getLastSyncState', 'color: #68bc7a');
-        if (!lastSyncUsn) {
-            console.error('    getLastSyncState error!!');
-            me.setSyncFinished();
-            return;
-        }
+        try {
+            const [lastSyncUsn] = await new Promise(resolve => User.getLastSyncState((usn, time) => resolve([usn, time])));
+            console.log('%cstep1 getLastSyncState', 'color: #68bc7a');
+            if (!lastSyncUsn) {
+                console.error('    getLastSyncState error!!');
+                me.setSyncFinished();
+                return;
+            }
 
-        const serverState = await new Promise(resolve => Api.getLastSyncState(resolve));
-        if (!Common.isOk(serverState)) {
-            console.error('    get Server LastSyncState error!!');
+            const serverState = await new Promise(resolve => Api.getLastSyncState(resolve));
+            if (!Common.isOk(serverState)) {
+                console.error('    get Server LastSyncState error!!');
+                me.setSyncFinished(true);
+                return;
+            }
+            console.log('    get Server LastSyncState ret', serverState.LastSyncUsn + ' ' + lastSyncUsn);
+
+            if (serverState.LastSyncUsn > lastSyncUsn) {
+                console.log('%cstep2 pull', 'color: #68bc7a');
+                const notebookOk = await new Promise(resolve => me.syncNotebook(lastSyncUsn, resolve));
+                if (!notebookOk) {
+                    console.error('    incr notebook not ok');
+                    me.fixConflicts();
+                    me.setSyncFinished(true);
+                    return;
+                }
+                me.fixSyncedNotebook();
+                console.log('    incr notebook ok', lastSyncUsn);
+                me.addSyncProcessStatus(10);
+                console.log('    incr note start');
+
+                const noteOk = await new Promise(resolve => me.syncNote(lastSyncUsn, resolve));
+                if (!noteOk) {
+                    console.log('    incr note not ok');
+                    me.fixConflicts();
+                    me.setSyncFinished(true);
+                    return;
+                }
+                console.log('    incr note ok', lastSyncUsn);
+                me.addSyncProcessStatus(30);
+                await new Promise(resolve => me.syncTag(lastSyncUsn, resolve));
+                console.log('    incr tag ok', lastSyncUsn);
+                me.addSyncProcessStatus(10);
+                await new Promise(resolve => me.updateLastSyncState(resolve));
+                await me.sendChanges(again);
+            } else {
+                console.log('%cstep2 不需要pull, skip', 'color: #68bc7a');
+                me.addSyncProcessStatus(50);
+                await me.sendChanges(again);
+            }
+        } catch (e) {
+            // 避免异常导致 incrSyncStart 永远为 true，后续同步全部被挡住
+            console.error('    incrSync error', e);
             me.setSyncFinished(true);
-            return;
-        }
-        console.log('    get Server LastSyncState ret', serverState.LastSyncUsn + ' ' + lastSyncUsn);
-
-        if (serverState.LastSyncUsn > lastSyncUsn) {
-            console.log('%cstep2 pull', 'color: #68bc7a');
-            const notebookOk = await new Promise(resolve => me.syncNotebook(lastSyncUsn, resolve));
-            if (!notebookOk) {
-                me.fixConflicts();
-                return;
-            }
-            me.fixSyncedNotebook();
-            console.log('    incr notebook ok', lastSyncUsn);
-            me.addSyncProcessStatus(10);
-            console.log('    incr note start');
-
-            const noteOk = await new Promise(resolve => me.syncNote(lastSyncUsn, resolve));
-            if (!noteOk) {
-                console.log('    incr note not ok');
-                me.fixConflicts();
-                return;
-            }
-            console.log('    incr note ok', lastSyncUsn);
-            me.addSyncProcessStatus(30);
-            await new Promise(resolve => me.syncTag(lastSyncUsn, resolve));
-            console.log('    incr tag ok', lastSyncUsn);
-            me.addSyncProcessStatus(10);
-            await new Promise(resolve => me.updateLastSyncState(resolve));
-            me.sendChanges(again);
-        } else {
-            console.log('%cstep2 不需要pull, skip', 'color: #68bc7a');
-            me.addSyncProcessStatus(50);
-            me.sendChanges(again);
         }
     },
 
@@ -932,7 +941,7 @@ var Sync = {
 
             if (note.LocalIsNew) {
                 if (!note.IsTrash && !note.LocalIsDelete) {
-                    const {err, ret: newNote} = await callApi(Api.addNote, note);
+                    const {err, ret: newNote} = await callApi(Api.addNote.bind(Api), note);
                     if (err || !Common.isOk(newNote)) {
                         console.log('    添加笔记失败!', err, newNote);
                         me._syncInfo.note.errors.push({err, ret: newNote, note});
@@ -955,7 +964,7 @@ var Sync = {
             }
 
             if (note.LocalIsDelete) {
-                const ret = await callOne(Api.deleteTrash, note);
+                const ret = await callOne(Api.deleteTrash.bind(Api), note);
                 if (Common.isOk(ret)) {
                     me.checkNeedIncSyncAgain(ret.Usn);
                 } else if (typeof ret == 'object' && ret.Msg == 'notExists') {
@@ -965,7 +974,7 @@ var Sync = {
                 return;
             }
 
-            const {err, ret} = await callApi(Api.updateNote, note);
+            const {err, ret} = await callApi(Api.updateNote.bind(Api), note);
             if (!err && Common.isOk(ret)) {
                 console.log('    更新成功: ', note.Title);
                 ret.ServerNoteId = ret.NoteId;
@@ -979,11 +988,11 @@ var Sync = {
             if (typeof ret == 'object') {
                 if (ret.Msg == 'conflict') {
                     console.error('    updateNote 冲突');
-                    const content = await callOne(Note.getNoteContentFromServer, note.ServerNoteId);
+                    const content = await callOne(Note.getNoteContentFromServer.bind(Note), note.ServerNoteId);
                     if (content === false || content != note.LocalContent) {
                         me._syncInfo.note.changeConflicts.push(note);
                     } else {
-                        const serverNote = await callOne(Api.getNote, note.ServerNoteId);
+                        const serverNote = await callOne(Api.getNote.bind(Api), note.ServerNoteId);
                         if (!serverNote) {
                             me._syncInfo.note.changeConflicts.push(note);
                         } else {

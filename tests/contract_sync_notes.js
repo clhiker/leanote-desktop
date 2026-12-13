@@ -13,14 +13,17 @@ const noteStub = {
     updateNoteForceForSendChange: (note, isAdd) => events.push('updateForce:' + isAdd),
     deleteLocalNote: (id) => events.push('deleteLocal:' + id),
     setError: (id) => events.push('setError:' + id),
-    getNoteContentFromServer: (id, cb) => cb(scenario.content),
+    // 必须通过 this 调用，防止方法被解绑后 this 丢失（回归测试）
+    getNoteContentFromServer: function (id, cb) { this._bindCheck(); cb(scenario.content); },
+    _bindCheck: () => {},
     updateNoteUsn: (id, usn) => events.push('updateUsn:' + id + ':' + usn)
 };
 const apiStub = {
-    addNote: (note, cb) => { events.push('addNote'); (scenario.addNote || ((n, c) => c(null, {Ok: true, NoteId: 's', Usn: 5})))(note, cb); },
-    updateNote: (note, cb) => { events.push('updateNote'); (scenario.updateNote || ((n, c) => c(null, {Ok: true, NoteId: 's', Usn: 7})))(note, cb); },
-    deleteTrash: (note, cb) => { events.push('deleteTrash'); (scenario.deleteTrash || ((n, c) => c({Ok: true, Usn: 9})))(note, cb); },
-    getNote: (id, cb) => { events.push('getNote'); (scenario.getNote || ((i, c) => c({Ok: true, Usn: 9})))(id, cb); }
+    _bindCheck: () => {},
+    addNote: function (note, cb) { this._bindCheck(); events.push('addNote'); (scenario.addNote || ((n, c) => c(null, {Ok: true, NoteId: 's', Usn: 5})))(note, cb); },
+    updateNote: function (note, cb) { this._bindCheck(); events.push('updateNote'); (scenario.updateNote || ((n, c) => c(null, {Ok: true, NoteId: 's', Usn: 7})))(note, cb); },
+    deleteTrash: function (note, cb) { this._bindCheck(); events.push('deleteTrash'); (scenario.deleteTrash || ((n, c) => c({Ok: true, Usn: 9})))(note, cb); },
+    getNote: function (id, cb) { this._bindCheck(); events.push('getNote'); (scenario.getNote || ((i, c) => c({Ok: true, Usn: 9})))(id, cb); }
 };
 
 stub('db', { tags: {} });
