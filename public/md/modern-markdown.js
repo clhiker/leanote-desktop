@@ -314,7 +314,7 @@
         counter: { enable: false },
         resize: { enable: false },
         link: { isOpen: false },
-        outline: { enable: true, position: "left" },
+        outline: { enable: false, position: "left" },
         toolbar: [
           "headings", "bold", "italic", "strike", "|",
           "list", "ordered-list", "check", "quote", "line", "code", "inline-code",
@@ -344,6 +344,9 @@
           }
           if (desiredTheme) applyTheme(desiredTheme);
           applyReadOnly();
+          // Vditor 初始化时会无条件高亮 outline 按钮，默认收起时同步按钮状态
+          var outlineBtn = mount.querySelector('.vditor-toolbar button[data-type="outline"]');
+          if (outlineBtn) outlineBtn.classList.remove("vditor-menu--current");
           schedulePreview();
         }
       });
