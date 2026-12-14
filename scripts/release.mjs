@@ -10,7 +10,9 @@ import {
   patchAndroidGradle,
   patchIosPlist,
   patchIosPbx,
+  planReleaseUpload,
   signingGradleBlock,
+  verifyReleaseAssets,
 } from './release-lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -711,11 +713,14 @@ function publishGithub() {
   }
   if (!relInfo || !relInfo.id) die('invalid release response');
 
-  if (!relInfo.draft && !opts.force) {
-    die(`release ${tag} is already published; bump version or use --force`);
+  const uploadPlan = planReleaseUpload(relInfo, { force: opts.force });
+  if (uploadPlan === 'fail') {
+    die(`release ${tag} is already published with assets; bump version or use --force`);
   }
 
   log(`release ${tag} (${relInfo.draft ? 'draft' : 'published'}): ${relInfo.html_url}`);
+  if (uploadPlan === 'adopt-empty') log('  reusing empty published release');
+  if (uploadPlan === 'replace') log('  replacing existing assets');
   const assets = Array.isArray(relInfo.assets) ? relInfo.assets : [];
   const byName = new Map(assets.map(a => [a.name, a]));
   const uploadBase = String(relInfo.upload_url).replace(/\{.*\}$/, '');
@@ -735,7 +740,7 @@ function publishGithub() {
   }
 
   if (!relInfo.draft) {
-    log('release already published; assets replaced');
+    log('release already published; assets attached');
   } else if (!draft) {
     const patched = request('PATCH', `https://api.github.com/repos/${repo}/releases/${relInfo.id}`, {
       json: { draft: false },
@@ -745,6 +750,16 @@ function publishGithub() {
   } else {
     log(`draft ready: ${relInfo.html_url} (publish in GitHub UI when verified)`);
   }
+
+  const check = request('GET', `https://api.github.com/repos/${repo}/releases/${relInfo.id}`);
+  if (check.status !== 200) die(`verify release failed (${check.status}): ${check.body}`);
+  const finalRelease = parse(check.body);
+  if (!finalRelease) die('verify release returned invalid JSON');
+  if (!draft && finalRelease.draft) die('release is still draft after publish');
+  const expected = files.map(f => ({ name: path.basename(f), size: fs.statSync(f).size }));
+  const problems = verifyReleaseAssets(expected, finalRelease.assets);
+  if (problems.length) die(`release verification failed: ${problems.join('; ')}`);
+  log(`verified ${files.length} assets: ${finalRelease.html_url}`);
 }
 
 function clean() {

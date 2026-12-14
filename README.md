@@ -112,7 +112,28 @@ node scripts/release.mjs checksums --publish github --tag v1.0.0 --force
 - 默认 tag 为 `v<version>`，可用 `--tag` 覆盖
 - 版本号含 `-`（如 `1.0.0-beta.1`）时自动标记 prerelease
 - 上传内容：`dist/<version>/` 下所有安装包 + `SHA256SUMS` + `release.json`
-- Release 已发布后默认拒绝覆盖，避免用户下载到不一致的包
+- Release 已发布后默认拒绝覆盖；只有显式 `--force` 才会替换附件
+- tag 推送时可能被自动创建一个空 Release，脚本会直接复用；上传后会核对附件名称、大小和状态
+
+固定发布流程：
+
+```shell
+# 1. 升版本（不要手动改 package-lock）
+npm version X.Y.Z --no-git-tag-version
+
+# 2. 提交版本
+git commit -am "发布：vX.Y.Z"
+
+# 3. 打 tag 并推送，CI 自动构建并发布
+git tag -a vX.Y.Z -m vX.Y.Z
+git push origin master
+git push origin vX.Y.Z
+
+# 4. 失败时在 Actions 手动 Run workflow，version 填 X.Y.Z；
+#    重发旧版本时请把 ref 选到对应的 tag，保证 package.json 与版本一致
+```
+
+CI 会校验 tag/输入版本与 `package.json` 一致，并串行执行发布，避免同一版本并发上传。
 
 自动发布使用 `.github/workflows/release.yml`：
 

@@ -13,12 +13,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-publish
   cancel-in-progress: false
 
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 45
     env:
       BUILD_NUMBER: ${{ github.run_number }}
       HAS_CSC: ${{ secrets.CSC_LINK != '' }}
@@ -52,6 +53,14 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Verify version matches package.json
+        shell: bash
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [ "$PKG_VERSION" != "$VERSION" ]; then
+            echo "::error::package.json is $PKG_VERSION but release is $VERSION; bump package.json before tagging."
+            exit 1
+          fi
       - run: npm ci
       - run: node scripts/release.mjs win
       - uses: actions/upload-artifact@v4
@@ -63,6 +72,7 @@ jobs:
   release:
     needs: [windows]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     env:
@@ -87,6 +97,14 @@ jobs:
           esac
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "TAG=v$VERSION" >> "$GITHUB_ENV"
+      - name: Verify version matches package.json
+        shell: bash
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [ "$PKG_VERSION" != "$VERSION" ]; then
+            echo "::error::package.json is $PKG_VERSION but release is $VERSION; dispatch on the tag ref or bump package.json."
+            exit 1
+          fi
       - uses: actions/download-artifact@v4
         with:
           name: win

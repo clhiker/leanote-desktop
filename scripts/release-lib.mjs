@@ -61,3 +61,28 @@ export function patchIosPbx(text, { version, buildNumber }) {
   out = out.replace(/CURRENT_PROJECT_VERSION = [^;]+;/g, `CURRENT_PROJECT_VERSION = ${buildNumber};`);
   return out;
 }
+
+export function planReleaseUpload(release, { force = false } = {}) {
+  const assets = Array.isArray(release?.assets) ? release.assets : [];
+  // GitHub 可能在 tag 推送时自动创建一个空的已发布 Release，直接复用
+  if (release?.draft !== false) return 'fill-draft';
+  if (!assets.length) return 'adopt-empty';
+  return force ? 'replace' : 'fail';
+}
+
+export function verifyReleaseAssets(expected, assets) {
+  const problems = [];
+  const byName = new Map((Array.isArray(assets) ? assets : []).map(a => [a.name, a]));
+  for (const item of expected) {
+    const asset = byName.get(item.name);
+    if (!asset) {
+      problems.push(`missing ${item.name}`);
+      continue;
+    }
+    if (asset.state !== 'uploaded') problems.push(`${item.name} state=${asset.state}`);
+    if (Number(asset.size) !== Number(item.size)) {
+      problems.push(`${item.name} size ${asset.size} != ${item.size}`);
+    }
+  }
+  return problems;
+}
